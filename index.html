@@ -36,18 +36,19 @@
 /* v1.4.9 · Visitor counter and sharing */
 .top{gap:12px}.mu-header-tools{display:flex;align-items:center;gap:8px;margin-left:auto;flex-shrink:0}.mu-header-tools button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--fg);white-space:nowrap;font-size:12px;min-height:38px}.mu-header-tools button:hover,.mu-header-tools button:focus-visible{border-color:var(--accent)}.mu-header-tools svg{width:15px;height:15px;flex:none;color:var(--accent)}#muVisitCount{font-variant-numeric:tabular-nums;font-weight:800;color:var(--accent)}.mu-utility-dialog{width:min(480px,calc(100% - 24px));padding:20px}.mu-utility-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.mu-utility-head h2{font-size:19px}.mu-stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:16px 0}.mu-stat-grid div{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px}.mu-stat-grid span{display:block;color:var(--muted);font-size:12px}.mu-stat-grid strong{display:block;color:var(--accent);font-size:24px;font-variant-numeric:tabular-nums;margin-top:4px}.mu-share-row{display:flex;gap:8px;margin:12px 0}.mu-share-row input{flex:1;width:100%;font-size:12px}.mu-utility-dialog button{flex-shrink:0}.mu-utility-dialog p{font-size:12px}.mu-privacy{font-size:11px;color:var(--muted);margin-top:9px}.mu-privacy a{text-decoration:underline}@media(max-width:600px){.top .brand-version{display:none}.mu-header-tools{gap:5px}.mu-header-tools button{padding:7px 8px;font-size:11px;min-height:34px}.mu-header-tools svg{width:14px;height:14px}.top{gap:8px}}@media(max-width:360px){.mu-header-tools .mu-share-label{display:none}.mu-header-tools button{padding:7px}.brand{gap:5px}.wordmark{font-size:24px}}
 
-/* Header wordmark uses the branded 404 typography, without SVG text stretching. */
+/* Wordmark typography aligned with the areagrapher main website. */
 .top .brand{display:flex;align-items:center;gap:10px;flex:0 1 auto;min-width:0}
 .top .brand-mark{width:48px;height:48px;flex:none}
-.mu-brand-copy{display:flex;flex-direction:column;justify-content:center;min-width:0;width:auto;gap:3px}
-.mu-brand-name{display:block;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:22px;font-weight:750;letter-spacing:-.8px;line-height:1.1;color:var(--fg)}
+.mu-brand-copy{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-width:0;width:auto;gap:7px}
+.mu-brand-name{display:block;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:29px;font-weight:760;letter-spacing:-.065em;line-height:1;color:var(--fg)}
 .mu-brand-name b{color:var(--accent);font:inherit}
-.mu-brand-caption{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;font-size:10px;font-weight:600;letter-spacing:.025em;line-height:1.3;color:var(--muted)}
-.mu-brand-release{font-weight:500;white-space:nowrap}
+.mu-brand-caption{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;font-size:10px;font-weight:500;letter-spacing:.085em;line-height:1.3;color:var(--muted)}
+.mu-brand-release{font-weight:500;letter-spacing:.025em;white-space:nowrap}
 .mu-data-note{color:var(--muted);font-size:12px;line-height:1.7;margin:0 0 16px}
 .mu-data-note a{text-decoration:underline;text-underline-offset:2px}
 .mu-footer-version{display:flex;justify-content:flex-end;margin-top:12px;color:var(--muted);font-size:11px;letter-spacing:.2px}
 @media(max-width:600px){.top{flex-wrap:wrap}.top .brand{gap:7px}.top .brand-mark{width:40px;height:40px}.mu-brand-caption{font-size:9px}}
+@media(max-width:520px){.mu-brand-name{font-size:26px}.mu-brand-caption{font-size:9px}}
 @media(max-width:360px){.top .brand{gap:5px}.top .brand-mark{width:36px;height:36px}.mu-brand-caption{font-size:9px}}
 
 /* v1.5.1 · Localized sharing */
