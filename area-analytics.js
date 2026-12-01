@@ -53,7 +53,7 @@ const title=document.createElement('strong');title.textContent=t('방문 분석 
 const desc=document.createElement('p');desc.textContent=t('서비스 개선을 위해 Google Analytics 쿠키를 사용합니다. 거부해도 이용할 수 있으며 언제든 변경할 수 있습니다.','We use Google Analytics cookies to improve our services. You can decline and change your choice anytime.');
 const details=document.createElement('details');
 const summary=document.createElement('summary');summary.textContent=t('자세히 보기','Learn more');
-const note=document.createElement('p');note.textContent=t('동의하면 기기·접속 정보와 페이지 및 기능 이용 통계가 Google로 전송될 수 있습니다. 선택은 두 사이트에 적용되며 180일간 보관됩니다. 하단에서 변경할 수 있습니다. muarea 음악 검색과 기존 방문 카운터는 별도 기능입니다.','If you consent, device and visit information and interaction statistics may be sent to Google. Your choice applies to both sites for 180 days and can be changed in the footer. muarea music search and its existing visitor counter are separate features.');
+const note=document.createElement('p');note.textContent=t('동의하면 기기·접속 정보와 페이지 및 기능 이용 통계가 Google로 전송될 수 있습니다. 선택은 두 사이트에 적용되며 180일간 보관됩니다. 하단에서 변경할 수 있습니다. muarea 음악 검색은 별도 기능입니다.','If you consent, device and visit information and interaction statistics may be sent to Google. Your choice applies to both sites for 180 days and can be changed in the footer. muarea music search is a separate feature.');
 const link=document.createElement('a');link.href='https://policies.google.com/technologies/partner-sites';link.target='_blank';link.rel='noopener noreferrer';link.textContent=t('Google의 데이터 사용 안내','How Google uses data');
 details.append(summary,note,link);
 const bottom=document.createElement('div');bottom.className='area-bottom';
