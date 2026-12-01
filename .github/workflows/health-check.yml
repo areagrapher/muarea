@@ -1,0 +1,333 @@
+name: Website Health Check
+on:
+  schedule:
+    - cron: '37 0 * * *'
+  workflow_run:
+    workflows: ["pages build and deployment"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: website-health-muarea
+  cancel-in-progress: false
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SITE_HOST: muarea.areagrapher.com
+      SITE_TYPE: muarea
+      INDEXNOW_KEY: 4e92b4a4f3f4c6b3814579cc7cfd8bb5
+      NAVER_TOKEN: d1a2c6bdec84f5c8fec4ec621bd9d9e115808e60
+      DEPLOY_CONCLUSION: ${{ github.event.workflow_run.conclusion || '' }}
+    steps:
+      - name: Check public website, HTTPS, SEO, analytics and links
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures
+          import datetime as dt
+          import html.parser
+          import json
+          import os
+          import re
+          import socket
+          import ssl
+          import struct
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          import urllib.robotparser
+          import xml.etree.ElementTree as ET
+          
+          host = os.environ["SITE_HOST"]
+          base = "https://" + host + "/"
+          key = os.environ["INDEXNOW_KEY"]
+          naver = os.environ["NAVER_TOKEN"]
+          site_type = os.environ["SITE_TYPE"]
+          results = []
+          ua = "areagrapher-health-check/1.0"
+          context = ssl.create_default_context()
+          
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+          
+          def report(level, name, detail):
+              detail = str(detail).replace("\r", " ").replace("\n", " ")[:500]
+              results.append((level, name, detail))
+              if level != "PASS":
+                  kind = "error" if level == "FAIL" else "warning"
+                  print(f"::{kind} title={name}::{detail.replace('%', '%25')}")
+              else:
+                  print(f"PASS {name}: {detail}")
+          
+          def run(name, action, attempts=2):
+              last = None
+              for i in range(attempts):
+                  try:
+                      message = action()
+                      report("PASS", name, message or "OK")
+                      return True
+                  except Exception as exc:
+                      last = exc
+                      if i + 1 < attempts:
+                          time.sleep(5)
+              report("FAIL", name, last)
+              return False
+          
+          def fetch(url, limit=2_000_000, exact=False):
+              req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": "*/*", "Cache-Control": "no-cache"})
+              with urllib.request.urlopen(req, timeout=15, context=context) as response:
+                  require(response.status == 200, "HTTP " + str(response.status))
+                  final = response.geturl()
+                  if exact:
+                      require(final == url, "Unexpected redirect: " + final)
+                  data = response.read(limit + 1)
+                  require(len(data) <= limit, "Response exceeds inspection limit")
+                  return data, response.headers.get_content_type(), final
+          
+          def tls_check():
+              with socket.create_connection((host, 443), timeout=12) as sock:
+                  with context.wrap_socket(sock, server_hostname=host) as tls:
+                      cert = tls.getpeercert()
+                      days = (ssl.cert_time_to_seconds(cert["notAfter"]) - time.time()) / 86400
+                      require(days >= 7, f"TLS certificate expires in {days:.1f} days")
+                      if days < 30:
+                          report("WARN", "TLS renewal", f"Certificate expires in {days:.1f} days")
+                      return f"{tls.version()}, certificate valid for {days:.1f} days"
+          
+          class Page(html.parser.HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.meta = {}
+                  self.canonical = []
+                  self.scripts = []
+                  self.links = []
+                  self.icons = []
+                  self.jsonld = []
+                  self.in_jsonld = False
+                  self.buf = []
+                  self.in_title = False
+                  self.title = ""
+                  self.in_head = False
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag == "head":
+                      self.in_head = True
+                  if tag == "meta" and self.in_head:
+                      for k in ("name", "property"):
+                          if a.get(k):
+                              self.meta.setdefault(a[k].lower(), []).append(a.get("content", ""))
+                  if tag == "link" and self.in_head:
+                      rel = (a.get("rel") or "").lower().split()
+                      if "canonical" in rel:
+                          self.canonical.append(a.get("href", ""))
+                      if "icon" in rel:
+                          self.icons.append(a.get("href", ""))
+                  if tag == "a" and a.get("href"):
+                      self.links.append(a["href"])
+                  if tag == "title" and self.in_head:
+                      self.in_title = True
+                  if tag == "script":
+                      if self.in_head and a.get("src"):
+                          self.scripts.append(a["src"])
+                      if a.get("type") == "application/ld+json":
+                          self.in_jsonld = True
+                          self.buf = []
+              def handle_endtag(self, tag):
+                  if tag == "head":
+                      self.in_head = False
+                  if tag == "title":
+                      self.in_title = False
+                  if tag == "script" and self.in_jsonld:
+                      self.jsonld.append("".join(self.buf))
+                      self.in_jsonld = False
+              def handle_data(self, data):
+                  if self.in_jsonld:
+                      self.buf.append(data)
+                  if self.in_title:
+                      self.title += data
+          
+          page = None
+          def homepage():
+              global page
+              data, mime, _ = fetch(base, exact=True)
+              require(mime == "text/html", "Expected HTML, got " + mime)
+              p = Page()
+              p.feed(data.decode("utf-8-sig"))
+              p.close()
+              require(p.title.strip(), "Missing page title")
+              page = p
+              return f"HTTP 200, {len(data):,} bytes, {p.title.strip()}"
+          
+          def https_redirect():
+              _, _, final = fetch("http://" + host + "/")
+              require(final == base, "HTTP did not redirect to canonical HTTPS URL")
+              return "HTTP redirects to HTTPS"
+          
+          def seo():
+              m = page.meta
+              require(page.canonical == [base], "Canonical missing, duplicated or incorrect")
+              require(any(x.strip() for x in m.get("description", [])), "Missing description")
+              require(m.get("naver-site-verification") == [naver], "Naver verification tag missing or changed")
+              robots = ",".join(m.get("robots", [])).lower()
+              require(not re.search(r"\b(noindex|none)\b", robots), "Page is marked noindex")
+              require(m.get("og:url") == [base], "OG URL mismatch")
+              require(m.get("og:image") == [base + "og-image.png"], "OG image URL mismatch")
+              require(m.get("twitter:card") == ["summary_large_image"], "Twitter large image card missing")
+              require(m.get("twitter:image") == [base + "og-image.png"], "Twitter image URL mismatch")
+              return "Canonical, title, description, robots meta, Naver and social tags OK"
+          
+          def schema():
+              require(bool(page.jsonld), "Missing JSON-LD")
+              types = set()
+              def walk(obj):
+                  if isinstance(obj, dict):
+                      t = obj.get("@type", [])
+                      types.update([t] if isinstance(t, str) else t if isinstance(t, list) else [])
+                      for v in obj.values():
+                          walk(v)
+                  elif isinstance(obj, list):
+                      for v in obj:
+                          walk(v)
+              for block in page.jsonld:
+                  walk(json.loads(block))
+              expected = {"WebSite", "WebApplication" if site_type == "muarea" else "Person"}
+              require(expected <= types, "Missing schema types: " + ", ".join(sorted(expected - types)))
+              return "JSON-LD parses; required types present"
+          
+          def robots():
+              data, _, _ = fetch(base + "robots.txt", exact=True)
+              text = data.decode("utf-8-sig")
+              require(base + "sitemap.xml" in [line.split(":", 1)[1].strip() for line in text.splitlines() if line.lower().startswith("sitemap:")], "Missing canonical sitemap declaration")
+              rp = urllib.robotparser.RobotFileParser()
+              rp.parse(text.splitlines())
+              for bot in ("Googlebot", "bingbot", "Yeti", "*"):
+                  require(rp.can_fetch(bot, base), bot + " is blocked from homepage")
+              return "Sitemap declared; homepage allowed by robots parser"
+          
+          def sitemap():
+              data, _, _ = fetch(base + "sitemap.xml", exact=True)
+              root = ET.fromstring(data)
+              ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+              require(root.tag == ns + "urlset", "Expected sitemap urlset")
+              urls = [e.text.strip() for e in root.findall(ns + "url/" + ns + "loc") if e.text]
+              require(base in urls, "Canonical homepage missing")
+              require(len(urls) == len(set(urls)), "Duplicate sitemap URLs")
+              for url in urls:
+                  u = urllib.parse.urlsplit(url)
+                  require(u.scheme == "https" and u.netloc == host, "Noncanonical sitemap URL")
+              return f"Valid XML; {len(urls)} same-host HTTPS URL(s)"
+          
+          def og_image():
+              data, mime, _ = fetch(base + "og-image.png", exact=True)
+              require(mime == "image/png", "Unexpected image MIME: " + mime)
+              require(data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", "Invalid PNG header")
+              require(struct.unpack(">II", data[16:24]) == (1200, 630), "Expected 1200 x 630 PNG")
+              return f"1200 x 630 PNG, {len(data):,} bytes"
+          
+          def analytics():
+              require("/area-analytics.js" in page.scripts, "GA4 script not linked from head")
+              data, mime, _ = fetch(base + "area-analytics.js", exact=True)
+              require(mime in ("application/javascript", "text/javascript", "application/x-javascript"), "Unexpected JavaScript MIME: " + mime)
+              text = data.decode("utf-8")
+              require("G-W30D1BDGLL" in text and "area_analytics_v1" in text and "analytics_storage" in text, "GA4 ID or consent logic markers missing")
+              return "Script reachable; measurement ID and consent markers present (not runtime collection)"
+          
+          def indexnow():
+              data, _, _ = fetch(base + key + ".txt", exact=True)
+              require(data.decode("utf-8-sig").strip() == key, "Published verification key mismatch")
+              return "Public IndexNow key matches (no submission performed)"
+          
+          def favicon():
+              require(bool(page.icons), "No favicon declared")
+              url = urllib.parse.urljoin(base, page.icons[0])
+              require(urllib.parse.urlsplit(url).netloc == host, "Unexpected favicon host")
+              data, mime, _ = fetch(url, exact=True)
+              require(mime.startswith("image/") or mime == "application/octet-stream", "Invalid favicon MIME")
+              require(bool(data), "Empty favicon")
+              return "Favicon reachable"
+          
+          # Restrict link probes to the known public destinations. No dynamic search URLs,
+          # tracking API writes, or authenticated pages are fetched.
+          external_hosts = {
+              "litt.ly", "open.spotify.com", "www.melon.com", "www.youtube.com",
+              "www.instagram.com", "www.threads.net", "performance-partners.apple.com",
+              "musicbrainz.org", "counterapi.com",
+          }
+          owned_hosts = {"areagrapher.com", "muarea.areagrapher.com", "profile.areagrapher.com"}
+          def link_probe(url, owned):
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": ua})
+                  with urllib.request.urlopen(req, timeout=12, context=context) as response:
+                      final = urllib.parse.urlsplit(response.geturl())
+                      require(200 <= response.status < 300, "HTTP " + str(response.status))
+                      require(final.scheme == "https", "Redirected away from HTTPS")
+                      if owned:
+                          require(final.hostname == urllib.parse.urlsplit(url).hostname, "Unexpected owned-site redirect")
+                      return ("PASS", "Link " + url, "HTTP " + str(response.status))
+              except Exception as exc:
+                  return ("FAIL" if owned else "WARN", "Link " + url, str(exc))
+          
+          def links():
+              targets = set()
+              skipped = 0
+              for raw in page.links:
+                  if raw.startswith(("#", "mailto:", "tel:")):
+                      continue
+                  if any(c in raw for c in ("{", "}", "'", '"', "\n", " ")):
+                      continue
+                  url = urllib.parse.urljoin(base, raw)
+                  p = urllib.parse.urlsplit(url)
+                  if p.scheme != "https" or p.username or p.password:
+                      continue
+                  if p.hostname in owned_hosts or p.hostname in external_hosts:
+                      url = urllib.parse.urlunsplit(p._replace(fragment=""))
+                      if url != base:
+                          targets.add(url)
+                  else:
+                      skipped += 1
+              if not targets:
+                  report("WARN", "Static links", "No eligible links found")
+              with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                  for level, name, detail in pool.map(lambda u: link_probe(u, urllib.parse.urlsplit(u).hostname in owned_hosts), sorted(targets)[:30]):
+                      if level == "FAIL":
+                          time.sleep(3)
+                          level, name, detail = link_probe(name[5:], True)
+                      report(level, name, detail)
+              if skipped or len(targets) > 30:
+                  report("WARN", "Link coverage", f"{skipped} non-allowlisted links; max 30 eligible URLs inspected")
+          
+          conclusion = os.environ.get("DEPLOY_CONCLUSION", "")
+          if conclusion and conclusion != "success":
+              report("FAIL", "Pages deployment", "Deployment concluded: " + conclusion)
+          elif conclusion:
+              report("PASS", "Pages deployment", conclusion)
+          run("TLS certificate", tls_check)
+          run("HTTPS redirect", https_redirect)
+          if run("Homepage", homepage, attempts=3):
+              for name, fn in [("SEO metadata", seo), ("Structured data", schema), ("GA4 installation", analytics), ("Favicon", favicon)]:
+                  run(name, fn)
+              links()
+          else:
+              report("WARN", "Dependent checks", "HTML checks skipped because homepage could not be retrieved")
+          for name, fn in [("robots.txt", robots), ("Sitemap XML", sitemap), ("OG image", og_image), ("IndexNow key", indexnow)]:
+              run(name, fn)
+          
+          counts = {k: sum(row[0] == k for row in results) for k in ("PASS", "WARN", "FAIL")}
+          summary = ["# Website health — " + host, "", "Checked (UTC): " + dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "", f"PASS: {counts['PASS']} | WARN: {counts['WARN']} | FAIL: {counts['FAIL']}", "", "| Status | Check | Detail |", "|---|---|---|"]
+          def md(v):
+              return str(v).replace("|", "\\|").replace("\n", " ").replace("<", "&lt;").replace(">", "&gt;")
+          for level, name, detail in results:
+              summary.append(f"| {level} | {md(name)} | {md(detail)} |")
+          summary += ["", "External sites can block automated clients; warnings are not proof of broken links. Static checks do not execute JavaScript or verify live GA4 collection, search indexing, or music API results."]
+          path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if path:
+              with open(path, "a", encoding="utf-8") as f:
+                  f.write("\n".join(summary) + "\n")
+          print(counts)
+          raise SystemExit(1 if counts["FAIL"] else 0)
+          PY
